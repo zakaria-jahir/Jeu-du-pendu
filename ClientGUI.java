@@ -41,6 +41,8 @@ public class ClientGUI extends JFrame {
     private String lettres = "";
     private String etat = "";            // EN_COURS, GAGNE, PERDU...
     private String sessionId = "-";
+    private long restant = -1;
+    private boolean finDemandee = false;
 
     // ================= Composants =================
     private final JTextField champHote = new JTextField("192.168.56.1", 13);
@@ -53,6 +55,8 @@ public class ClientGUI extends JFrame {
     private final JLabel lblMot = new JLabel(" ", SwingConstants.CENTER);
     private final JLabel lblInfos = new JLabel(" ", SwingConstants.CENTER);
     private final JLabel lblMessage = new JLabel(" ", SwingConstants.CENTER);
+    private final JLabel lblChrono = new JLabel(" ", SwingConstants.CENTER);
+    private final javax.swing.Timer minuteur = new javax.swing.Timer(1000, e -> tic());
     private final Map<Character, JButton> touches = new LinkedHashMap<>();
 
     private final JButton btnNouvelle = new JButton("Nouvelle partie");
@@ -81,6 +85,7 @@ public class ClientGUI extends JFrame {
         setContentPane(racine);
 
         installerClavierPhysique();
+        minuteur.start();
         activerJeu(false);
         btnNouvelle.setEnabled(false);
         btnQuitter.setEnabled(false);
@@ -126,6 +131,8 @@ public class ClientGUI extends JFrame {
         lblInfos.setAlignmentX(CENTER_ALIGNMENT);
         lblMessage.setFont(lblMessage.getFont().deriveFont(Font.BOLD, 14f));
         lblMessage.setAlignmentX(CENTER_ALIGNMENT);
+        lblChrono.setFont(new Font(Font.MONOSPACED, Font.BOLD, 22));
+        lblChrono.setAlignmentX(CENTER_ALIGNMENT);
 
         // Clavier virtuel A-Z
         JPanel clavier = new JPanel(new GridLayout(3, 9, 4, 4));
@@ -150,7 +157,9 @@ public class ClientGUI extends JFrame {
         btnNouvelle.addActionListener(e -> executer(this::nouvellePartie));
         btnQuitter.addActionListener(e -> quitter());
 
-        droite.add(Box.createVerticalStrut(20));
+        droite.add(Box.createVerticalStrut(10));
+        droite.add(lblChrono);
+        droite.add(Box.createVerticalStrut(10));
         droite.add(lblMot);
         droite.add(Box.createVerticalStrut(10));
         droite.add(lblInfos);
@@ -268,14 +277,19 @@ public class ClientGUI extends JFrame {
                 maxErreurs = Integer.parseInt(em[1]);
                 lettres = f[4].equals("-") ? "" : f[4];
                 etat = f[5];
+                restant = (f.length > 6) ? Long.parseLong(f[6]) : -1;
+                finDemandee = false;
             }
             case "GAME_OVER" -> {      // GAME_OVER <session> <GAGNE|PERDU> <mot>
                 String[] f = rep.split(" ");
                 sessionId = f[1];
                 etat = f[2];
                 masque = f[3];
-                if (etat.equals("PERDU")) erreurs = maxErreurs;
-                message(etat.equals("GAGNE") ? "Gagné ! Le mot était " + f[3]
+                restant = 0;
+                boolean tempsEcoule = f.length > 4 && f[4].equals("TEMPS_ECOULE");
+                if (etat.equals("PERDU") && !tempsEcoule) erreurs = maxErreurs;
+                if (tempsEcoule) message("Temps écoulé ! Le mot était " + f[3], false);
+                else message(etat.equals("GAGNE") ? "Gagné ! Le mot était " + f[3]
                         : "Perdu... Le mot était " + f[3], etat.equals("GAGNE"));
             }
             case "ERROR" -> {          // ERROR <CODE> <description>
@@ -294,6 +308,23 @@ public class ClientGUI extends JFrame {
                 + "     Session : " + sessionId + " (" + etat + ")");
         dessin.maj(erreurs, etat);
         activerJeu(etat.equals("EN_COURS"));
+        afficherChrono();
+    }
+
+    private void tic() {
+        if (!etat.equals("EN_COURS") || restant < 0) return;
+        if (restant > 0) restant--;
+        afficherChrono();
+        if (restant == 0 && !finDemandee) {          // on demande au serveur, qui décide
+            finDemandee = true;
+            executer(() -> traiterReponse(requete("STATE", false)));
+        }
+    }
+
+    private void afficherChrono() {
+        if (restant < 0) { lblChrono.setText(" "); return; }
+        lblChrono.setText(String.format("⏱ %d:%02d", restant / 60, restant % 60));
+        lblChrono.setForeground(restant <= 10 ? new Color(0xB3261E) : Color.DARK_GRAY);
     }
 
     private void activerJeu(boolean actif) {

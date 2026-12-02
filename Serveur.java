@@ -13,6 +13,7 @@ public class Serveur {
     public static void main(String[] args) throws IOException {
         int port = 5000;
         if (args.length > 0) TTL_SECONDES = Integer.parseInt(args[0]);
+        if (args.length > 1) Session.DUREE_MAX_SECONDES = Integer.parseInt(args[1]);
 
         demarrerNettoyeur();
 
@@ -33,7 +34,11 @@ public class Serveur {
     private static void demarrerNettoyeur() {
         Thread t = new Thread(() -> {
             while (true) {
-                try { Thread.sleep(5000); } catch (InterruptedException e) { return; }
+                try { Thread.sleep(1000); } catch (InterruptedException e) { return; }
+                for (Session s : sessions.values()){
+                    if(s.verifierTemps())
+                        System.out.println("[chrono] session " + s.getId() + " :temps ecoule => PERDU");
+                }
                 long maintenant = System.currentTimeMillis();
                 sessions.values().removeIf(s -> {
                     boolean expiree = s.estExpiree(maintenant, TTL_SECONDES);

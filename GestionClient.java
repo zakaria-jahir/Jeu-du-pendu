@@ -152,11 +152,15 @@ public class GestionClient implements Runnable {
                         throw new ErreurJeu("INVALID_MESSAGE", "request_id " + rid + " obsolete");
 
                     String reponse;
-                    try {
-                        session.proposer(argument);
-                        reponse = rid + " " + session.ligneCourante();
-                    } catch (ErreurJeu e) {
-                        reponse = rid + " ERROR " + e.getCode() + " " + e.getMessage();
+                    if (session.verifierTemps()) {
+                        reponse = rid + " " + session.ligneFin();
+                    } else {
+                        try {
+                            session.proposer(argument);
+                            reponse = rid + " " + session.ligneCourante();
+                        } catch (ErreurJeu e) {
+                            reponse = rid + " ERROR " + e.getCode() + " " + e.getMessage();
+                        }
                     }
                     session.dernierRid = rid;          // mémorisé pour l'idempotence
                     session.derniereReponse = reponse;

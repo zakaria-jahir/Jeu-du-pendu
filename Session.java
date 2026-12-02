@@ -6,6 +6,7 @@ public class Session {
     public enum Etat { EN_COURS, SUSPENDUE, GAGNE, PERDU, ABANDONNE }
 
     public static final int MAX_ERREURS = 7;
+    public static int DUREE_MAX_SECONDES = 60;
     private static final String[] MOTS = {
             "RESEAU", "SOCKET", "SERVEUR", "CLIENT", "PROTOCOLE",
             "PAQUET", "ROUTEUR", "SESSION", "TRANSPORT", "MACHINE"
@@ -19,6 +20,8 @@ public class Session {
     private String lettres = "";
     private int erreurs = 0;
     private Etat etat = Etat.EN_COURS;
+    private final long fin;
+    private boolean tempsEcoule = false;
 
 
     GestionClient proprietaire;
@@ -34,6 +37,7 @@ public class Session {
         this.joueur = joueur;
         this.mot = MOTS[HASARD.nextInt(MOTS.length)];
         this.proprietaire = proprietaire;
+        this.fin = System.currentTimeMillis() + DUREE_MAX_SECONDES * 1000L;
     }
 
     public String getId()     { return id; }
@@ -45,10 +49,25 @@ public class Session {
         return etat == Etat.GAGNE || etat == Etat.PERDU || etat == Etat.ABANDONNE;
     }
 
+    public synchronized boolean verifierTemps(){
+        if ((etat == Etat.EN_COURS || etat == Etat.SUSPENDUE) && System.currentTimeMillis() >= fin){
+            etat = Etat.PERDU;
+            tempsEcoule = true;
+            return true;
+        }
+        return false;
+    }
+
+    public synchronized  long secondesRestantes(){
+        if (estTerminee()) return 0;
+        return Math.max(0, (fin - System.currentTimeMillis()+ 999)/ 1000);
+    }
+
     /** Règles du jeu : c'est le SERVEUR qui décide. */
     public synchronized void proposer(String texte) throws ErreurJeu {
+        verifierTemps();
         if (etat != Etat.EN_COURS)
-            throw new ErreurJeu("INVALID_STATE", "la partie est " + etat);
+            throw new ErreurJeu("INVALID_STATE", "la partie est " + etat + (tempsEcoule ? "(temps ecoule)" : ""));
         texte = texte.trim().toUpperCase();
         if (texte.length() != 1 || texte.charAt(0) < 'A' || texte.charAt(0) > 'Z')
             throw new ErreurJeu("INVALID_LETTER", "une seule lettre A-Z est attendue");
@@ -94,18 +113,19 @@ public class Session {
         return sb.toString();
     }
 
-    /** STATE <session> <mot_masque> <erreurs>/<max> <lettres> <etat> */
+    /** STATE <session> <motMasque> <erreurs>/<max> <lettres> <etat> <secondesRestantes> */
     public synchronized String ligneEtat() {
         return "STATE " + id + " " + masque() + " " + erreurs + "/" + MAX_ERREURS + " "
-                + (lettres.isEmpty() ? "-" : lettres) + " " + etat;
+                + (lettres.isEmpty() ? "-" : lettres) + " " + etat + " " + secondesRestantes();
     }
 
-    /** GAME_OVER <session> <resultat> <mot> */
+    /** GAME_OVER <session> <resultat> <mot> <tempsEcoule>*/
     public synchronized String ligneFin() {
-        return "GAME_OVER " + id + " " + etat + " " + mot;
+        return "GAME_OVER " + id + " " + etat + " " + mot + (tempsEcoule ? " TEMPS_ECOULE" : "");
     }
 
     public synchronized String ligneCourante() {
+        verifierTemps();
         return estTerminee() ? ligneFin() : ligneEtat();
     }
 }
