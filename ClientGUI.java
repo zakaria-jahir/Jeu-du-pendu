@@ -5,23 +5,14 @@ import java.awt.*;
 import java.awt.event.*;
 import java.io.*;
 import java.net.*;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/**
- * Client graphique (Swing) du jeu du pendu.
- * Même protocole que le client console : "<request_id> <COMMANDE> [arguments]".
- *
- * Règle importante en Swing : on ne fait JAMAIS de réseau dans le thread de
- * l'interface (sinon la fenêtre se fige). Les échanges réseau passent par
- * un thread dédié (executor), et l'affichage est mis à jour avec invokeLater.
- */
+
 public class ClientGUI extends JFrame {
 
-    // ================= Réseau =================
+
     private Socket socket;
     private BufferedReader in;
     private PrintWriter out;
@@ -30,21 +21,21 @@ public class ClientGUI extends JFrame {
     private String nom;
     private final ExecutorService reseau = Executors.newSingleThreadExecutor();
 
-    // Mémorisé dans un fichier : session, token, compteur de request_id
+
     private final Properties memoire = new Properties();
     private String fichier;
 
-    // ================= État de la partie (copie de ce que dit le serveur) =================
+
     private String masque = "";
     private int erreurs = 0;
     private int maxErreurs = 7;
     private String lettres = "";
     private String etat = "";            // EN_COURS, GAGNE, PERDU...
     private String sessionId = "-";
-    private long restant = -1;
+    private long restant = -1;           // secondes restantes (données par le serveur)
     private boolean finDemandee = false;
 
-    // ================= Composants =================
+
     private final JTextField champHote = new JTextField("192.168.56.1", 13);
     private final JTextField champPort = new JTextField("5000", 5);
     private final JTextField champNom = new JTextField(10);
@@ -56,22 +47,22 @@ public class ClientGUI extends JFrame {
     private final JLabel lblInfos = new JLabel(" ", SwingConstants.CENTER);
     private final JLabel lblMessage = new JLabel(" ", SwingConstants.CENTER);
     private final JLabel lblChrono = new JLabel(" ", SwingConstants.CENTER);
+    // Compte à rebours AFFICHÉ (1 tic / seconde). Le serveur reste seul juge du temps.
     private final javax.swing.Timer minuteur = new javax.swing.Timer(1000, e -> tic());
-    private final Map<Character, JButton> touches = new LinkedHashMap<>();
+    private final JLabel lblAide = new JLabel("Tape une lettre sur ton clavier pour jouer", SwingConstants.CENTER);
+    private boolean jeuActif = false;    // true quand on peut jouer une lettre
 
     private final JButton btnNouvelle = new JButton("Nouvelle partie");
     private final JButton btnQuitter = new JButton("Abandonner et quitter");
-    private final JCheckBox chkPerte = new JCheckBox("Démo : perdre la réponse de la prochaine lettre");
 
     private final JTextArea journal = new JTextArea(7, 60);
 
-    // ======================================================================
     public ClientGUI() {
         super("Jeu du pendu en réseau");
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
             @Override public void windowClosing(WindowEvent e) {
-                // Fermer la fenêtre = quitter SANS abandonner : la partie reste reprenable
+                // Fermer la fenêtre = quitter SANS abandonner
                 fermer();
                 System.exit(0);
             }
@@ -134,26 +125,15 @@ public class ClientGUI extends JFrame {
         lblChrono.setFont(new Font(Font.MONOSPACED, Font.BOLD, 22));
         lblChrono.setAlignmentX(CENTER_ALIGNMENT);
 
-        // Clavier virtuel A-Z
-        JPanel clavier = new JPanel(new GridLayout(3, 9, 4, 4));
-        for (char c = 'A'; c <= 'Z'; c++) {
-            JButton b = new JButton(String.valueOf(c));
-            b.setFont(b.getFont().deriveFont(Font.BOLD, 15f));
-            b.setMargin(new Insets(6, 6, 6, 6));
-            final char lettre = c;
-            b.addActionListener(e -> jouer(lettre));
-            touches.put(c, b);
-            clavier.add(b);
-        }
-        clavier.setAlignmentX(CENTER_ALIGNMENT);
-        clavier.setMaximumSize(new Dimension(520, 130));
+        lblAide.setFont(lblAide.getFont().deriveFont(Font.ITALIC, 14f));
+        lblAide.setForeground(Color.GRAY);
+        lblAide.setAlignmentX(CENTER_ALIGNMENT);
+        dessin.setFocusable(true);           // reçoit le focus pour capter les touches du clavier
 
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 0));
         actions.add(btnNouvelle);
         actions.add(btnQuitter);
         actions.setAlignmentX(CENTER_ALIGNMENT);
-        chkPerte.setAlignmentX(CENTER_ALIGNMENT);
-
         btnNouvelle.addActionListener(e -> executer(this::nouvellePartie));
         btnQuitter.addActionListener(e -> quitter());
 
@@ -166,11 +146,10 @@ public class ClientGUI extends JFrame {
         droite.add(Box.createVerticalStrut(10));
         droite.add(lblMessage);
         droite.add(Box.createVerticalStrut(15));
-        droite.add(clavier);
+        droite.add(lblAide);
         droite.add(Box.createVerticalStrut(15));
         droite.add(actions);
         droite.add(Box.createVerticalStrut(6));
-        droite.add(chkPerte);
         zone.add(droite, BorderLayout.CENTER);
         return zone;
     }
@@ -183,21 +162,19 @@ public class ClientGUI extends JFrame {
         return sp;
     }
 
-    /** Taper une lettre au clavier joue aussi (sauf quand on écrit dans un champ texte). */
+    /** Le joueur joue avec le clavier du PC : chaque touche A-Z tapée est envoyée au serveur. */
     private void installerClavierPhysique() {
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(e -> {
             if (e.getID() != KeyEvent.KEY_TYPED) return false;
-            if (getFocusOwner() instanceof JTextField) return false;
+            if (getFocusOwner() instanceof JTextField) return false;   // on écrit dans un champ (IP, nom...)
+            if (!jeuActif) return false;                               // pas de partie en cours
             char c = Character.toUpperCase(e.getKeyChar());
-            JButton b = touches.get(c);
-            if (b != null && b.isEnabled()) { jouer(c); return true; }
-            return false;
+            if (c < 'A' || c > 'Z' || lettres.indexOf(c) >= 0) return false;   // pas une lettre ou déjà jouée
+            jouer(c);
+            return true;
         });
     }
 
-    // ======================================================================
-    // Actions de l'utilisateur
-    // ======================================================================
     private void seConnecter() {
         nom = champNom.getText().trim().replace(" ", "_");
         if (nom.isEmpty()) { message("Entre ton nom avant de te connecter.", false); return; }
@@ -224,12 +201,10 @@ public class ClientGUI extends JFrame {
     }
 
     void jouer(char lettre) {
-        activerJeu(false);                                     // évite les doubles clics
+        activerJeu(false);                                     // évite les doubles frappes
         message(" ", true);
-        boolean couper = chkPerte.isSelected();
-        chkPerte.setSelected(false);
         executer(() -> {
-            String rep = requete("LETTER " + lettre, couper);
+            String rep = requete("LETTER " + lettre, false);
             if (rep == null) { message("La partie a expiré côté serveur : nouvelle partie.", false); nouvellePartie(); return; }
             traiterReponse(rep);
         });
@@ -268,7 +243,7 @@ public class ClientGUI extends JFrame {
         if (rep == null) return;
         String[] p = rep.split(" ", 3);
         switch (p[0]) {
-            case "STATE" -> {          // STATE <session> <masque> <e>/<max> <lettres> <etat>
+            case "STATE" -> {          // STATE <session> <masque> <e>/<max> <lettres> <etat> <secondes>
                 String[] f = rep.split(" ");
                 sessionId = f[1];
                 masque = f[2];
@@ -277,10 +252,10 @@ public class ClientGUI extends JFrame {
                 maxErreurs = Integer.parseInt(em[1]);
                 lettres = f[4].equals("-") ? "" : f[4];
                 etat = f[5];
-                restant = (f.length > 6) ? Long.parseLong(f[6]) : -1;
+                restant = (f.length > 6) ? Long.parseLong(f[6]) : -1;   // chronomètre
                 finDemandee = false;
             }
-            case "GAME_OVER" -> {      // GAME_OVER <session> <GAGNE|PERDU> <mot>
+            case "GAME_OVER" -> {      // GAME_OVER <session> <GAGNE|PERDU> <mot> [TEMPS_ECOULE]
                 String[] f = rep.split(" ");
                 sessionId = f[1];
                 etat = f[2];
@@ -311,11 +286,13 @@ public class ClientGUI extends JFrame {
         afficherChrono();
     }
 
+    /** Appelé chaque seconde par le minuteur Swing. */
     private void tic() {
         if (!etat.equals("EN_COURS") || restant < 0) return;
         if (restant > 0) restant--;
         afficherChrono();
-        if (restant == 0 && !finDemandee) {          // on demande au serveur, qui décide
+        // Temps fini côté affichage : on demande l'état au serveur, qui décide
+        if (restant == 0 && !finDemandee) {
             finDemandee = true;
             executer(() -> traiterReponse(requete("STATE", false)));
         }
@@ -328,9 +305,9 @@ public class ClientGUI extends JFrame {
     }
 
     private void activerJeu(boolean actif) {
-        for (Map.Entry<Character, JButton> t : touches.entrySet())
-            t.getValue().setEnabled(actif && lettres.indexOf(t.getKey()) < 0);
-        chkPerte.setEnabled(actif);
+        jeuActif = actif;
+        lblAide.setVisible(actif);
+        if (actif) dessin.requestFocusInWindow();
     }
 
     private void message(String texte, boolean positif) {
@@ -367,16 +344,14 @@ public class ClientGUI extends JFrame {
     @FunctionalInterface
     private interface TacheReseau { void run() throws Exception; }
 
-    // ======================================================================
-    // Réseau (même logique que le client console)
-    // ======================================================================
+
 
     /** Connexion TCP (IPv4 ou IPv6) + HELLO, puis RESUME si une partie est mémorisée. */
     private boolean connecter() throws IOException {
         InetAddress[] adresses = InetAddress.getAllByName(host.replace("[", "").replace("]", ""));
         IOException derniere = null;
         socket = null;
-        for (InetAddress a : adresses) {                       // on essaie chaque adresse trouvée
+        for (InetAddress a : adresses) {
             try {
                 Socket s = new Socket();
                 s.connect(new InetSocketAddress(a, port), 5000);
@@ -433,7 +408,7 @@ public class ClientGUI extends JFrame {
                 }
                 envoyer(message);
                 if (out.checkError()) throw new IOException("envoi impossible");
-                if (couperApresEnvoi) {                         // DÉMO : la réponse sera perdue
+                if (couperApresEnvoi) {
                     couperApresEnvoi = false;
                     socket.close();
                     throw new IOException("coupure simulée juste après l'envoi");
@@ -473,7 +448,6 @@ public class ClientGUI extends JFrame {
         socket = null;
     }
 
-    // ================= Mémoire locale =================
     private long prochainRid() {
         long rid = Long.parseLong(memoire.getProperty("rid", "1"));
         memoire.setProperty("rid", String.valueOf(rid + 1));
@@ -491,9 +465,6 @@ public class ClientGUI extends JFrame {
         catch (IOException ignored) { }
     }
 
-    // ======================================================================
-    // Dessin du pendu (7 étapes)
-    // ======================================================================
     static class DessinPendu extends JPanel {
         private int erreurs = 0;
         private String etat = "";
@@ -542,11 +513,10 @@ public class ClientGUI extends JFrame {
         }
     }
 
-    // ======================================================================
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> {
             ClientGUI f = new ClientGUI();
-            if (args.length > 0) f.champHote.setText(args[0]);  // ex. java ClientGUI fd00:56::1
+            if (args.length > 0) f.champHote.setText(args[0]);
             f.setVisible(true);
         });
     }

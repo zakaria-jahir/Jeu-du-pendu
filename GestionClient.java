@@ -1,22 +1,10 @@
 import java.io.*;
 import java.net.*;
 
-/**
- * S'occupe d'UN client dans son propre thread.
- *
- * Format de TOUTES les requêtes  : <request_id> <COMMANDE> [arguments]
- * Format de TOUTES les réponses  : <request_id> <TYPE> [champs]
- *
- * Machine à états :
- *   NON_IDENTIFIE --HELLO--> IDENTIFIE --NEW_GAME / RESUME--> partie EN_COURS
- *   EN_COURS --LETTER--> EN_COURS | GAGNE | PERDU
- *   EN_COURS --coupure TCP--> SUSPENDUE --RESUME--> EN_COURS
- *   SUSPENDUE --TTL dépassé--> supprimée (=> UNKNOWN_SESSION)
- *   tout état --QUIT--> ABANDONNE + fermeture
- */
+
 public class GestionClient implements Runnable {
 
-    private static final int TIMEOUT_MS = 5 * 60 * 1000;
+    private static final int TIMEOUT_MS = 5 * 60 * 1000; // apres 5 min sans rien dire => déconnecter le client
 
     private final Socket socket;
     private final int numero;
@@ -39,7 +27,7 @@ public class GestionClient implements Runnable {
         log("-> " + ligneComplete);
     }
 
-    /** Ferme cette connexion (la partie a été reprise depuis une autre connexion). */
+    /** Ferme cette connexion  */
     void fermer() {
         try { socket.close(); } catch (IOException ignored) { }
     }
@@ -162,7 +150,7 @@ public class GestionClient implements Runnable {
                             reponse = rid + " ERROR " + e.getCode() + " " + e.getMessage();
                         }
                     }
-                    session.dernierRid = rid;          // mémorisé pour l'idempotence
+                    session.dernierRid = rid;
                     session.derniereReponse = reponse;
                     envoyer(reponse);
                 }

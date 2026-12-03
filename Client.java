@@ -72,7 +72,6 @@ public class Client {
     }
 
 
-    // ================= Partie =================
     private static void nouvellePartie() throws IOException {
         String rep = requete("NEW_GAME", false);          // "CREATED <session> <token>"
         System.out.println("Serveur : " + rep);
@@ -85,7 +84,6 @@ public class Client {
         }
     }
 
-    // ================= Réseau =================
     /** Connexion TCP + HELLO, puis RESUME si une partie est mémorisée. Renvoie true si reprise. */
     private static boolean connecter() throws IOException {
         socket = new Socket();
@@ -162,7 +160,6 @@ public class Client {
         socket = null;
     }
 
-    // ================= Mémoire locale =================
     private static long prochainRid() {
         long rid = Long.parseLong(memoire.getProperty("rid", "1"));
         memoire.setProperty("rid", String.valueOf(rid + 1));

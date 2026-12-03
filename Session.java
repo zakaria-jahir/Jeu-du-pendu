@@ -7,10 +7,7 @@ public class Session {
 
     public static final int MAX_ERREURS = 7;
     public static int DUREE_MAX_SECONDES = 60;
-    private static final String[] MOTS = {
-            "RESEAU", "SOCKET", "SERVEUR", "CLIENT", "PROTOCOLE",
-            "PAQUET", "ROUTEUR", "SESSION", "TRANSPORT", "MACHINE"
-    };
+    private static final String[] MOTS = chargerMots("mots.txt");
     private static final SecureRandom HASARD = new SecureRandom();
 
     private final String id;
@@ -20,7 +17,7 @@ public class Session {
     private String lettres = "";
     private int erreurs = 0;
     private Etat etat = Etat.EN_COURS;
-    private final long fin;
+    private final long fin; // heure limite en milsed
     private boolean tempsEcoule = false;
 
 
@@ -63,7 +60,21 @@ public class Session {
         return Math.max(0, (fin - System.currentTimeMillis()+ 999)/ 1000);
     }
 
-    /** Règles du jeu : c'est le SERVEUR qui décide. */
+    private static String[] chargerMots(String fichier) {
+        try {
+            String[] mots = java.nio.file.Files.readAllLines(java.nio.file.Path.of(fichier)).stream()
+                    .map(String::trim)
+                    .map(String::toUpperCase)
+                    .filter(m -> m.matches("[A-Z]+"))
+                    .toArray(String[]::new);
+            if (mots.length > 0) return mots;
+        } catch (java.io.IOException e) {
+            System.out.println("[serveur] " + fichier + " introuvable : liste de mots par défaut");
+        }
+        return new String[] { "RESEAU", "SOCKET", "SERVEUR", "CLIENT", "PROTOCOLE" };
+    }
+
+    /** Règles du jeu */
     public synchronized void proposer(String texte) throws ErreurJeu {
         verifierTemps();
         if (etat != Etat.EN_COURS)
