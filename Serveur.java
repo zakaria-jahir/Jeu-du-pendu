@@ -7,13 +7,14 @@ public class Serveur {
 
 
     public static final Map<String, Session> sessions = new ConcurrentHashMap<>();
-
+    public static Duel duelEnAttente = null;
     public static int TTL_SECONDES = 60;
 
     public static void main(String[] args) throws IOException {
         int port = 5000;
         if (args.length > 0) TTL_SECONDES = Integer.parseInt(args[0]);
         if (args.length > 1) Session.DUREE_MAX_SECONDES = Integer.parseInt(args[1]);
+        if (args.length > 2) GestionClient.TIMEOUT_MS = Integer.parseInt(args[2]) * 1000;
 
         demarrerNettoyeur();
 
@@ -30,7 +31,7 @@ public class Serveur {
         }
     }
 
-    /** Thread qui supprime toutes les 5 s les parties déconnectées depuis plus de TTL secondes. */
+    // supprimer les parties dont le chronométre est dépassé et les parties déconnectées depuis plus de TTL S
     private static void demarrerNettoyeur() {
         Thread t = new Thread(() -> {
             while (true) {

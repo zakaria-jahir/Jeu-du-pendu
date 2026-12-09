@@ -37,6 +37,10 @@ public class Session {
         this.fin = System.currentTimeMillis() + DUREE_MAX_SECONDES * 1000L;
     }
 
+    public static String motAuHasard() {
+        return MOTS[HASARD.nextInt(MOTS.length)];
+    }
+
     public String getId()     { return id; }
     public String getToken()  { return token; }
     public String getJoueur() { return joueur; }

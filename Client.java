@@ -37,7 +37,7 @@ public class Client {
             nouvellePartie();
         }
 
-        System.out.println("Commandes : une lettre | /new | /etat | /perte X (démo coupure) | /quit");
+        System.out.println("Commandes : une lettre | /new | /etat | /perte X | /duel | /quitterduel | /quit");
         System.out.println("Ctrl+C = quitter SANS abandonner (la partie pourra être reprise)");
 
         while (true) {
@@ -50,6 +50,8 @@ public class Client {
             String reponse;
             if (bas.equals("/new"))              { nouvellePartie(); continue; }
             else if (bas.equals("/etat"))        reponse = requete("STATE", false);
+            else if (bas.equals("/duel"))        reponse = requete("DUEL", false);
+            else if (bas.equals("/quitterduel")) reponse = requete("LEAVE_DUEL", false);
             else if (bas.equals("/quit"))        reponse = requete("QUIT", false);
             else if (bas.startsWith("/perte "))  reponse = requete("LETTER " + saisie.substring(7).trim(), true);
             else                                 reponse = requete("LETTER " + saisie, false);

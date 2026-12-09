@@ -53,6 +53,17 @@ public class ClientGUI extends JFrame {
     private boolean jeuActif = false;    // true quand on peut jouer une lettre
 
     private final JButton btnNouvelle = new JButton("Nouvelle partie");
+    private final JButton btnDuel = new JButton("Duel contre un joueur");
+
+
+
+    private boolean enDuel = false;      // true pendant un duel
+    private boolean elimine = false;
+    private String adversaire = "";
+    private int erreursAdv = 0;
+    private boolean sondageEnCours = false;
+    private boolean muet = false;        // n'écrit pas les sondages dans le journal
+    private String dernierSondage = "";
     private final JButton btnQuitter = new JButton("Abandonner et quitter");
 
     private final JTextArea journal = new JTextArea(7, 60);
@@ -80,6 +91,7 @@ public class ClientGUI extends JFrame {
         activerJeu(false);
         btnNouvelle.setEnabled(false);
         btnQuitter.setEnabled(false);
+        btnDuel.setEnabled(false);
 
         pack();
         setLocationRelativeTo(null);
@@ -132,9 +144,17 @@ public class ClientGUI extends JFrame {
 
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 0));
         actions.add(btnNouvelle);
+        actions.add(btnDuel);
         actions.add(btnQuitter);
         actions.setAlignmentX(CENTER_ALIGNMENT);
-        btnNouvelle.addActionListener(e -> executer(this::nouvellePartie));
+        btnNouvelle.addActionListener(e -> executer(() -> {
+            if (enDuel) {
+                requete("LEAVE_DUEL", false);
+                enDuel = false;
+            }
+            nouvellePartie();
+        }));
+        btnDuel.addActionListener(e -> demarrerDuel());
         btnQuitter.addActionListener(e -> quitter());
 
         droite.add(Box.createVerticalStrut(10));
@@ -162,7 +182,6 @@ public class ClientGUI extends JFrame {
         return sp;
     }
 
-    /** Le joueur joue avec le clavier du PC : chaque touche A-Z tapée est envoyée au serveur. */
     private void installerClavierPhysique() {
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(e -> {
             if (e.getID() != KeyEvent.KEY_TYPED) return false;
@@ -196,7 +215,7 @@ public class ClientGUI extends JFrame {
             } else {
                 nouvellePartie();
             }
-            SwingUtilities.invokeLater(() -> { btnNouvelle.setEnabled(true); btnQuitter.setEnabled(true); });
+            SwingUtilities.invokeLater(() -> { btnNouvelle.setEnabled(true); btnQuitter.setEnabled(true); btnDuel.setEnabled(true); });
         });
     }
 
@@ -205,7 +224,26 @@ public class ClientGUI extends JFrame {
         message(" ", true);
         executer(() -> {
             String rep = requete("LETTER " + lettre, false);
-            if (rep == null) { message("La partie a expiré côté serveur : nouvelle partie.", false); nouvellePartie(); return; }
+            if (rep == null) {
+                message(enDuel ? "Connexion perdue : le duel est perdu par forfait." : "La partie a expiré côté serveur : nouvelle partie.", false);
+                enDuel = false;
+                nouvellePartie();
+                return;
+            }
+            traiterReponse(rep);
+        });
+    }
+
+    private void demarrerDuel() {
+        executer(() -> {
+            String rep = requete("DUEL", false);
+            if (rep != null && rep.startsWith("DUEL_")) {
+                enDuel = true;
+                elimine = false;
+                etat = "";
+                // la partie solo a été abandonnée par le serveur : plus rien à reprendre
+                memoire.remove("session"); memoire.remove("token"); sauver();
+            }
             traiterReponse(rep);
         });
     }
@@ -220,7 +258,7 @@ public class ClientGUI extends JFrame {
             message("Nouvelle partie !", true);
             traiterReponse(requete("STATE", false));
         } else {
-            traiterReponse(rep);                               // ex. ERROR INVALID_STATE
+            traiterReponse(rep);
         }
     }
 
@@ -236,9 +274,8 @@ public class ClientGUI extends JFrame {
         });
     }
 
-    // ======================================================================
+
     // Lecture des réponses du serveur -> mise à jour de l'état affiché
-    // ======================================================================
     private void traiterReponse(String rep) {
         if (rep == null) return;
         String[] p = rep.split(" ", 3);
@@ -267,6 +304,52 @@ public class ClientGUI extends JFrame {
                 else message(etat.equals("GAGNE") ? "Gagné ! Le mot était " + f[3]
                         : "Perdu... Le mot était " + f[3], etat.equals("GAGNE"));
             }
+            case "DUEL_WAITING" -> {
+                sessionId = p[1];
+                etat = "ATTENTE";
+                masque = ""; lettres = ""; erreurs = 0; restant = -1;
+                message("Duel créé : en attente d'un adversaire...", true);
+            }
+            case "DUEL_STATE" -> {     // DUEL_STATE <id> <monMasque> <e>/<max> <mesLettres> <EN_JEU|ELIMINE> <adv> <erreursAdv> <secondes>
+                String[] f = rep.split(" ");
+                boolean debut = !etat.equals("EN_COURS");
+                boolean avant = elimine;
+                sessionId = f[1];
+                masque = f[2];
+                String[] em = f[3].split("/");
+                erreurs = Integer.parseInt(em[0]);
+                maxErreurs = Integer.parseInt(em[1]);
+                lettres = f[4].equals("-") ? "" : f[4];
+                elimine = f[5].equals("ELIMINE");
+                adversaire = f[6];
+                erreursAdv = Integer.parseInt(f[7]);
+                restant = Long.parseLong(f[8]);
+                etat = "EN_COURS";
+                finDemandee = false;
+                if (debut)
+                    message("Duel contre " + adversaire + " : trouve le mot avant lui !", true);
+                else if (elimine && !avant)
+                    message(maxErreurs + " erreurs : tu es éliminé, attends la fin du duel...", false);
+            }
+            case "DUEL_OVER" -> {      // DUEL_OVER <id> <GAGNE|PERDU|NUL> <mot> <raison>
+                String[] f = rep.split(" ");
+                sessionId = f[1];
+                etat = f[2];
+                masque = f[3];
+                restant = 0;
+                String explication = switch (f[4]) {
+                    case "MOT_TROUVE" -> etat.equals("GAGNE") ? "tu as trouvé le mot en premier"
+                            : adversaire + " a trouvé le mot en premier";
+                    case "ERREURS" -> "les deux joueurs ont atteint " + maxErreurs + " erreurs";
+                    case "TEMPS" -> "temps écoulé, personne n'a trouvé le mot";
+                    case "ABANDON" -> "abandon de l'adversaire";
+                    case "DECONNEXION" -> "adversaire déconnecté";
+                    default -> "duel annulé";
+                };
+                String resultat = etat.equals("GAGNE") ? "Tu gagnes le duel"
+                        : etat.equals("PERDU") ? "Tu perds le duel" : "Match nul";
+                message(resultat + " (" + explication + "). Le mot était " + f[3], etat.equals("GAGNE"));
+            }
             case "ERROR" -> {          // ERROR <CODE> <description>
                 message(p[1] + " : " + (p.length > 2 ? p[2] : ""), false);
             }
@@ -275,23 +358,57 @@ public class ClientGUI extends JFrame {
         SwingUtilities.invokeLater(this::rafraichir);
     }
 
-    /** Met l'interface en accord avec l'état (toujours dans le thread Swing). */
+    /** Met l'interface en accord avec l'état  */
     private void rafraichir() {
         lblMot.setText(String.join(" ", masque.split("")));
-        lblInfos.setText("Erreurs : " + erreurs + "/" + maxErreurs
-                + "     Lettres : " + (lettres.isEmpty() ? "-" : String.join(" ", lettres.split("")))
-                + "     Session : " + sessionId + " (" + etat + ")");
+        String lettresTxt = lettres.isEmpty() ? "-" : String.join(" ", lettres.split(""));
+        if (enDuel && etat.equals("ATTENTE"))
+            lblInfos.setText("Duel " + sessionId + " : en attente d'un adversaire");
+        else if (enDuel)
+            lblInfos.setText("Duel contre " + adversaire + "   Tes erreurs : " + erreurs + "/" + maxErreurs
+                    + "   Erreurs de " + adversaire + " : " + erreursAdv + "/" + maxErreurs
+                    + "   Tes lettres : " + lettresTxt);
+        else
+            lblInfos.setText("Erreurs : " + erreurs + "/" + maxErreurs
+                    + "     Lettres : " + lettresTxt
+                    + "     Session : " + sessionId + " (" + etat + ")");
         dessin.maj(erreurs, etat);
-        activerJeu(etat.equals("EN_COURS"));
+        // En duel, on ne peut jouer que pendant SON tour
+        activerJeu(etat.equals("EN_COURS") && (!enDuel || !elimine));
+        boolean duelActif = enDuel && (etat.equals("EN_COURS") || etat.equals("ATTENTE"));
+        btnDuel.setEnabled(!duelActif && socket != null);
+        btnNouvelle.setText(duelActif ? "Quitter le duel" : "Nouvelle partie");
         afficherChrono();
     }
 
     /** Appelé chaque seconde par le minuteur Swing. */
     private void tic() {
+        if (enDuel && !sondageEnCours && (etat.equals("ATTENTE") || etat.equals("EN_COURS"))) {
+            sondageEnCours = true;
+            executer(() -> {
+                try {
+                    muet = true;
+                    String rep = requete("STATE", false);
+                    muet = false;
+                    if (rep == null) {
+                        enDuel = false;
+                        message("Connexion perdue : le duel est perdu par forfait.", false);
+                        nouvellePartie();
+                    } else {
+                        String cle = rep.startsWith("DUEL_STATE") ? rep.substring(0, rep.lastIndexOf(' ')) : rep;
+                        if (!cle.equals(dernierSondage)) journal("← (état du duel) " + rep);
+                        dernierSondage = cle;
+                        traiterReponse(rep);
+                    }
+                } finally {
+                    muet = false;
+                    sondageEnCours = false;
+                }
+            });
+        }
         if (!etat.equals("EN_COURS") || restant < 0) return;
         if (restant > 0) restant--;
         afficherChrono();
-        // Temps fini côté affichage : on demande l'état au serveur, qui décide
         if (restant == 0 && !finDemandee) {
             finDemandee = true;
             executer(() -> traiterReponse(requete("STATE", false)));
@@ -391,11 +508,7 @@ public class ClientGUI extends JFrame {
         return lireReponse(rid);
     }
 
-    /**
-     * Envoi FIABLE : en cas de coupure, reconnexion + RESUME, puis renvoi du MÊME
-     * message avec le MÊME request_id (le serveur ne le rejouera pas).
-     * Renvoie null si la partie n'a pas pu être reprise.
-     */
+
     private String requete(String commande, boolean couperApresEnvoi) throws IOException {
         long rid = prochainRid();
         String message = rid + " " + commande;
@@ -426,14 +539,14 @@ public class ClientGUI extends JFrame {
 
     private void envoyer(String ligne) {
         out.println(ligne);
-        journal("→ " + ligne);
+        if (!muet) journal("→ " + ligne);
     }
 
     private String lireReponse(long rid) throws IOException {
         while (true) {
             String ligne = in.readLine();
             if (ligne == null) throw new IOException("le serveur a fermé la connexion");
-            journal("← " + ligne);
+            if (!muet) journal("← " + ligne);
             if (ligne.startsWith(rid + " ")) {
                 String rep = ligne.substring((rid + " ").length());
                 if (ligne.contains("RESUMED")) journal("   (partie reprise, dernier request_id traité : "

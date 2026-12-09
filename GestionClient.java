@@ -4,7 +4,7 @@ import java.net.*;
 
 public class GestionClient implements Runnable {
 
-    private static final int TIMEOUT_MS = 5 * 60 * 1000; // apres 5 min sans rien dire => déconnecter le client
+     static  int TIMEOUT_MS = 5 * 60 * 1000; // apres 5 min sans rien dire => déconnecter le client
 
     private final Socket socket;
     private final int numero;
@@ -12,11 +12,14 @@ public class GestionClient implements Runnable {
 
     private String joueur = null;
     private Session session = null;
+    private Duel duel = null;
 
     public GestionClient(Socket socket, int numero) {
         this.socket = socket;
         this.numero = numero;
     }
+
+    public String getJoueur() { return joueur; }
 
     private void log(String s) {
         System.out.println("[client " + numero + (joueur != null ? " " + joueur : "") + "] " + s);
@@ -69,6 +72,8 @@ public class GestionClient implements Runnable {
         } catch (IOException e) {
             log("connexion perdue : " + e.getMessage());          // erreur de TRANSPORT
         } finally {
+            // Déconnexion pendant un duel : l'adversaire gagne par forfait
+            if (duel != null) quitterDuel("DECONNEXION");
             // Coupure : la partie n'est PAS supprimée, elle devient SUSPENDUE
             if (session != null && session.proprietaire == this) {
                 session.suspendre();
@@ -81,7 +86,46 @@ public class GestionClient implements Runnable {
 
     /** Traite une requête. Renvoie false si la connexion doit être fermée. */
     private boolean traiter(long rid, String commande, String argument) throws ErreurJeu {
+        if (duel != null && (commande.equals("LETTER") || commande.equals("STATE"))) {
+            if (commande.equals("LETTER")) duel.jouer(this, argument);   // peut lever NOT_YOUR_TURN...
+            envoyer(rid + " " + duel.ligne(this));
+            return true;
+        }
         switch (commande) {
+
+            case "DUEL" -> {
+                verifierIdentifie();
+                if (duel != null && duel.getEtat() != Duel.Etat.TERMINE)
+                    throw new ErreurJeu("INVALID_STATE", "vous etes deja dans un duel");
+                // Entrer en duel met fin à la partie solo en cours
+                if (session != null) {
+                    session.abandonner();
+                    Serveur.sessions.remove(session.getId());
+                    session = null;
+                }
+                synchronized (Serveur.class) {
+                    Duel attente = Serveur.duelEnAttente;
+                    if (attente != null && attente.getCreateur() != this
+                            && attente.getEtat() == Duel.Etat.ATTENTE) {
+                        attente.rejoindre(this);
+                        Serveur.duelEnAttente = null;
+                        duel = attente;
+                        log("rejoint le duel " + duel.getId());
+                    } else {
+                        duel = new Duel(this);                   // création : on attend un adversaire
+                        Serveur.duelEnAttente = duel;
+                        log("crée le duel " + duel.getId() + " et attend un adversaire");
+                    }
+                }
+                envoyer(rid + " " + duel.ligne(this));
+            }
+
+            case "LEAVE_DUEL" -> {
+                if (duel == null)
+                    throw new ErreurJeu("INVALID_STATE", "vous n'etes dans aucun duel");
+                quitterDuel("ABANDON");
+                envoyer(rid + " DUEL_LEFT");
+            }
 
             case "HELLO" -> {
                 if (joueur != null)
@@ -174,6 +218,15 @@ public class GestionClient implements Runnable {
             default -> throw new ErreurJeu("INVALID_MESSAGE", "commande inconnue : " + commande);
         }
         return true;
+    }
+
+    private void quitterDuel(String raison) {
+        synchronized (Serveur.class) {
+            if (Serveur.duelEnAttente == duel) Serveur.duelEnAttente = null;
+        }
+        duel.quitter(this, raison);
+        log("quitte le duel " + duel.getId() + " (" + raison + ")");
+        duel = null;
     }
 
     private void verifierIdentifie() throws ErreurJeu {
