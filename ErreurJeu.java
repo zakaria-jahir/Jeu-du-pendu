@@ -1,3 +1,8 @@
+/*
+ *
+ * @Auther Jahir Zakaria
+ */
+
 public class ErreurJeu extends Exception {
     private final String code;
 

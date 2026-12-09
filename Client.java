@@ -2,7 +2,10 @@ import java.io.*;
 import java.net.*;
 import java.util.Properties;
 import java.util.Scanner;
-
+/*
+*
+* @Auther Jahir Zakaria
+*/
 public class Client {
 
     private static String host;
@@ -63,7 +66,8 @@ public class Client {
             }
             System.out.println("Serveur : " + reponse);
 
-            if (reponse.startsWith("GAME_OVER")) System.out.println("Partie finie. /new pour rejouer, /quit pour quitter.");
+            if (reponse.startsWith("GAME_OVER") || reponse.startsWith("DUEL_OVER"))
+                System.out.println("Partie finie. /quitterduel puis /new pour rejouer, /quit pour quitter.");
             if (reponse.startsWith("BYE")) {
                 memoire.remove("session"); memoire.remove("token"); sauver();
                 break;

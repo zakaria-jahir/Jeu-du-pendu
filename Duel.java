@@ -1,18 +1,11 @@
 import java.security.SecureRandom;
 
-/**
- * Extension A : un duel entre DEUX joueurs (course au mot).
+
+/*
  *
- *  - Les deux joueurs cherchent le MÊME mot, chacun de son côté et en même temps.
- *  - Chacun a ses propres lettres et ses propres erreurs : on ne voit pas les lettres de l'adversaire.
- *  - Le premier qui trouve le mot gagne.
- *  - Un joueur qui atteint 7 erreurs est éliminé ; l'autre continue.
- *  - Les deux éliminés, ou temps écoulé -> match NUL.
- *  - Abandon ou déconnexion -> l'adversaire gagne par forfait.
- *
- * Machine à états du duel :
- *   ATTENTE --(2e joueur)--> EN_COURS --(mot trouvé / 2 éliminés / temps / abandon)--> TERMINE
+ * @Auther Jahir Zakaria
  */
+
 public class Duel {
 
     public enum Etat { ATTENTE, EN_COURS, TERMINE }

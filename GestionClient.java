@@ -1,6 +1,12 @@
 import java.io.*;
 import java.net.*;
 
+/*
+ *
+ * @Auther Jahir Zakaria
+ */
+
+
 
 public class GestionClient implements Runnable {
 
@@ -87,7 +93,8 @@ public class GestionClient implements Runnable {
     /** Traite une requête. Renvoie false si la connexion doit être fermée. */
     private boolean traiter(long rid, String commande, String argument) throws ErreurJeu {
         if (duel != null && (commande.equals("LETTER") || commande.equals("STATE"))) {
-            if (commande.equals("LETTER")) duel.jouer(this, argument);   // peut lever NOT_YOUR_TURN...
+            if (commande.equals("LETTER") && duel.getEtat() != Duel.Etat.TERMINE)
+                duel.jouer(this, argument);
             envoyer(rid + " " + duel.ligne(this));
             return true;
         }

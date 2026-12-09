@@ -1,6 +1,13 @@
 import java.security.SecureRandom;
 
-/** Une partie = une session. Le serveur est le seul à connaître le mot. */
+
+
+/**
+ *  @Auther Jahir Zakaria
+ *
+ *
+ * Une partie = une session. Le serveur est le seul &agrave; conna&icirc;tre le mot.
+ * */
 public class Session {
 
     public enum Etat { EN_COURS, SUSPENDUE, GAGNE, PERDU, ABANDONNE }

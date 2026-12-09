@@ -3,6 +3,12 @@ import java.net.*;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+
+/*
+ *
+ * @Auther Jahir Zakaria
+ */
+
 public class Serveur {
 
 
@@ -26,7 +32,9 @@ public class Serveur {
         while (true) {
             Socket client = ecoute.accept();
             numero++;
-            System.out.println("Client " + numero + " connecté : " + client.getInetAddress());
+            String version = (client.getInetAddress() instanceof Inet6Address) ? "IPv6" : "IPv4";
+            System.out.println("Client " + numero + " connecté en " + version + " : "
+                    + client.getInetAddress().getHostAddress());
             new Thread(new GestionClient(client, numero)).start();
         }
     }
